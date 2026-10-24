@@ -1,5 +1,11 @@
 # Sunray Web Zero Trust
 
+> **This repository is maintained on GitLab:** <https://gitlab.com/cmorisse/sunray-server>
+>
+> <https://github.com/inouk-labs/sunray-server> is a read-only mirror, updated from GitLab on
+> every push to a protected branch. A commit pushed to GitHub is overwritten by the next update:
+> open issues and merge requests on GitLab.
+
 **Sunray** is a comprehensive and affordable Web/HTTP Zero Trust access solution that combines enterprise-grade security with unprecedented deployment flexibility and ease of use. 
 
 Designed to protect web applications and APIs from all types of attacks—especially zero-day exploits—Sunray implements a unique distributed architecture where a secure, self-hosted server manages all access policies while lightweight edge workers enforce protection at the network edge. 
