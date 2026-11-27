@@ -29,7 +29,20 @@ SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
 # Modules for `make update` / `make test` (override: `make <target> ADDONS=sunray_core`).
+# For `make test`, `all` means the Sunray addons below, never Odoo's: see TEST_ADDONS.
 ADDONS ?= all
+
+# The Sunray addons: every sunray_* addon of the two project roots, comma-joined for -u. A glob
+# rather than a list, so a new sunray_* addon is tested without touching this file.
+comma := ,
+space := $(subst ,, )
+SUNRAY_ADDONS := $(subst $(space),$(comma),$(sort $(notdir $(patsubst %/,%,$(dir $(wildcard project_addons/sunray_*/__manifest__.py project_addons_advanced/sunray_*/__manifest__.py))))))
+
+# What `make test` upgrades. Odoo runs the tests of the modules it upgrades, and -u reaches a
+# module's dependents, never its dependencies (loading.py: at_install for `needs_update` only;
+# server.py: post_install for `registry.updated_modules`), so -u on the Sunray addons runs
+# their tests and none of Odoo's. `-u all` used to run the whole Odoo suite.
+TEST_ADDONS = $(if $(filter all,$(ADDONS)),$(SUNRAY_ADDONS),$(ADDONS))
 
 # Optional Odoo --test-tags filter for `make test` (empty = run every test).
 TAGS ?=
@@ -316,11 +329,11 @@ update: units-stop kill ## Upgrade modules (sunray-srvr -u --stop-after-init), k
 
 # --workers=0 is REQUIRED here: Odoo's test runner needs the single-process mode (this is what
 # bin/test_server.sh does too). With workers>0 the tests do not run in the master process.
-test: units-stop kill ## Run tests (sunray-srvr --test-enable --workers=0 --stop-after-init), killing the server first. Stops the active systemd units (sudo) and starts them again when done, even on failure. Prints the odoo.tests result lines; full detail in sunray-srvr-tests.log. Params ADDONS=<module> (default all), TAGS=<test-tags> (optional), e.g. make test ADDONS=sunray_core TAGS=/sunray_core:TestAccessRules [user]
+test: units-stop kill ## Run tests (sunray-srvr --test-enable --workers=0 --stop-after-init), killing the server first. Stops the active systemd units (sudo) and starts them again when done, even on failure. Prints the odoo.tests result lines; full detail in sunray-srvr-tests.log. Params ADDONS=<module> (default: every sunray_* addon, never Odoo's), TAGS=<test-tags> (optional), e.g. make test ADDONS=sunray_core TAGS=/sunray_core:TestAccessRules [user]
 	@set +e; $(UNITS_RESTART_TRAP) \
 	$(call UNITS_GUARD_STRICT,test,a respawned worker holds a DB/registry lock and the run dies or reports phantom failures); \
 	if [ -f sunray-srvr-tests.log ]; then mv sunray-srvr-tests.log sunray-srvr-tests.$$(date +%Y%m%d-%H%M%S).log; fi; \
-	time bin/sunray-srvr --test-enable --stop-after-init --workers=0 -u $(ADDONS) $(if $(TAGS),--test-tags=$(TAGS)) --logfile=sunray-srvr-tests.log; \
+	time bin/sunray-srvr --test-enable --stop-after-init --workers=0 -u $(TEST_ADDONS) $(if $(TAGS),--test-tags=$(TAGS)) --logfile=sunray-srvr-tests.log; \
 	status=$$?; \
 	echo ""; \
 	results=$$(grep -E 'odoo\.tests\.(stats|result)' sunray-srvr-tests.log); \

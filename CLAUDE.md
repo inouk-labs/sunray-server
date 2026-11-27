@@ -306,7 +306,7 @@ log paths) so nobody has to re-derive them. Run `make help` to list them.
 | Target | What it does | Log to read after |
 |---|---|---|
 | `make update [ADDONS=<m>]` | stop the active units + kill + `sunray-srvr -u <ADDONS> --stop-after-init` (default `all`), then start the units again | `sunray-srvr-update.log` |
-| `make test [ADDONS=<m>] [TAGS=<t>]` | stop the active units + kill + `sunray-srvr --test-enable --workers=0 --stop-after-init`, then start the units again | `sunray-srvr-tests.log` |
+| `make test [ADDONS=<m>] [TAGS=<t>]` | stop the active units + kill + `sunray-srvr --test-enable --workers=0 --stop-after-init` on ADDONS (default: every `sunray_*` addon, never Odoo's), then start the units again | `sunray-srvr-tests.log` |
 | `make test-list` | list test classes + their ready-to-paste `make test` lines | — |
 | `make run-gui [DEV=xml]` | long-running GUI/web server (blocking; tails its log) | `sunray-srvr.log` |
 | `make run-wrkr [QUEUES=<q>]` | one IMQ worker, needs `sunray_advanced_core` (blocking) | `sunray-srvr-wrkr.log` |
@@ -504,8 +504,8 @@ make test-list
 #### Running Tests
 
 ```bash
-make test                                                   # every module
-make test ADDONS=sunray_core                                # one module
+make test                                                   # every sunray_* addon, none of Odoo's
+make test ADDONS=sunray_core                                # one module (and the addons depending on it)
 make test ADDONS=sunray_core TAGS=/sunray_core:TestAccessRules              # one class
 make test ADDONS=sunray_core TAGS=/sunray_core:TestCacheInvalidation.test_bulk_cache_refresh   # one method
 ```
