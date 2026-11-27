@@ -56,6 +56,7 @@ Technical Components:
 
         # Rules library
         'data/claudeai_mcp__sunray_access_rules.xml',
+        'data/mistralai_mcp__sunray_access_rules.xml',
         'data/muppy_mbd__sunray_access_rules.xml',
         'data/muppy_git_provider__sunray_access_rules.xml',
         

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="0">
+
+        <record id="mistralai_mcp__sunray_access_rule" model="sunray.access.rule">
+            <field name="name">Mistral.ai - MCP</field>
+            <field name="description">Allow Mistral AI (Le Chat) connectors to call MCP</field>
+            <field name="access_type">cidr</field>
+            <field name="is_active" eval="True"/>
+            <field name="is_default_rule" eval="False"/>
+            <field name="is_system" eval="True"/>
+            <field name="url_patterns"><![CDATA[# Routes of inouk_mcp and inouk_api_auth called by Mistral's servers, and only those.
+# The oauth/authorize routes are left out on purpose: the user's browser calls them, not Mistral.
+# (\?|$) ends each pattern: the FastAPI worker matches the query string too.
+^/mcp/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+(\?|$)                                  # MCP endpoint of each instance (inouk_mcp requires a Bearer)
+^/mcp/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+/\.well-known/(oauth-protected-resource|oauth-authorization-server|openid-configuration)(\?|$)   # Per-instance metadata, prefix form
+^/\.well-known/(oauth-protected-resource|oauth-authorization-server|openid-configuration)(/mcp/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+)?(\?|$)   # Suffix form (RFC 9728 / RFC 8414) and root
+^/\.well-known/mcp/server-card(/mcp/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+)?(\?|$)  # MCP Server Card, probed by Mistral (Odoo answers 404)
+^/mcp/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+/oauth/(register|device/code)(\?|$)     # Per-instance Dynamic Client Registration (RFC 7591) and Device Authorization Grant
+^/mcp/oauth/token(\?|$)                                                     # Token endpoint, shared by all instances
+^/oauth/(register|token|device/code)(\?|$)                                  # Global flow of inouk_api_auth
+]]></field>
+            <field name="allowed_cidrs"># Undisclosed
+20.240.139.18/32
+4.223.142.177/32
+4.225.216.254/32
+</field>
+        </record>
+    </data>
+</odoo>
