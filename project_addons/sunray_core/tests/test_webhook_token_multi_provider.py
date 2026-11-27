@@ -32,7 +32,24 @@ class TestWebhookTokenMultiProvider(TransactionCase):
             'backend_url': 'https://backend.example.com',
             'is_active': True
         })
-    
+        # default_get() attaches every rule flagged is_default_rule: purge them
+        # so the exceptions tree holds only the rules a test attaches.
+        self.host.access_rule_rel_ids.unlink()
+
+    def _attach_rule(self, priority, **rule_vals):
+        """Create a library rule and attach it to self.host at `priority`.
+
+        A rule carries neither host nor priority: both live on its
+        sunray.host.access.rule association with the host.
+        """
+        rule_obj = self.env['sunray.access.rule'].create(rule_vals)
+        self.env['sunray.host.access.rule'].create({
+            'host_id': self.host.id,
+            'rule_id': rule_obj.id,
+            'priority': priority,
+        })
+        return rule_obj
+
     def test_webhook_token_creation_with_per_token_config(self):
         """Test creating webhook tokens with per-token extraction configuration"""
         
@@ -309,14 +326,13 @@ class TestWebhookTokenMultiProvider(TransactionCase):
         }])
         
         # Create access rule that uses multiple tokens
-        access_rule = self.env['sunray.access.rule'].create([{
-            'host_id': self.host.id,
-            'description': 'Payment Provider Webhooks',
-            'priority': 100,
-            'access_type': 'token',
-            'url_patterns': '^/webhooks/.*\n^/api/payments/.*',
-            'token_ids': [(6, 0, [shopify_token.id, stripe_token.id])]
-        }])
+        self._attach_rule(
+            100,
+            name='Payment Provider Webhooks',
+            access_type='token',
+            url_patterns='^/webhooks/.*\n^/api/payments/.*',
+            token_ids=[(6, 0, [shopify_token.id, stripe_token.id])],
+        )
         
         # Get exceptions tree
         tree = self.host.get_exceptions_tree()
@@ -359,31 +375,29 @@ class TestWebhookTokenMultiProvider(TransactionCase):
         }])
         
         # Create multiple access rules with different priorities
-        public_rule = self.env['sunray.access.rule'].create([{
-            'host_id': self.host.id,
-            'description': 'Health Checks',
-            'priority': 300,  # Lowest priority
-            'access_type': 'public',
-            'url_patterns': '^/health$\n^/status$'
-        }])
+        # Attached out of priority order, so the ordering comes from the tree
+        self._attach_rule(
+            300,  # Lowest priority
+            name='Health Checks',
+            access_type='public',
+            url_patterns='^/health$\n^/status$',
+        )
 
-        cidr_rule = self.env['sunray.access.rule'].create([{
-            'host_id': self.host.id,
-            'description': 'Admin Network',
-            'priority': 200,  # Medium priority
-            'access_type': 'cidr',
-            'url_patterns': '^/admin/.*',
-            'allowed_cidrs': '192.168.1.0/24\n10.0.0.0/8'
-        }])
+        self._attach_rule(
+            200,  # Medium priority
+            name='Admin Network',
+            access_type='cidr',
+            url_patterns='^/admin/.*',
+            allowed_cidrs='192.168.1.0/24\n10.0.0.0/8',
+        )
 
-        token_rule = self.env['sunray.access.rule'].create([{
-            'host_id': self.host.id,
-            'description': 'Webhook Endpoints',
-            'priority': 100,  # Highest priority
-            'access_type': 'token',
-            'url_patterns': '^/webhooks/.*',
-            'token_ids': [(6, 0, [webhook_token.id])]
-        }])
+        self._attach_rule(
+            100,  # Highest priority
+            name='Webhook Endpoints',
+            access_type='token',
+            url_patterns='^/webhooks/.*',
+            token_ids=[(6, 0, [webhook_token.id])],
+        )
         
         # Get exceptions tree
         tree = self.host.get_exceptions_tree()

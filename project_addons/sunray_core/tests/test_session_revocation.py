@@ -62,6 +62,19 @@ class TestSessionRevocation(TransactionCase):
             'expires_at': datetime.now() + timedelta(hours=1)
         })
 
+    def _run_notifying(self, action, *args):
+        """Run a UI action and return the (type, title, message) of its toast.
+
+        The session and user revoke actions answer through
+        self.env.user.ik_notify and return True: they no longer return a
+        display_notification client action.
+        """
+        with patch.object(type(self.env.user), 'ik_notify') as notify_spy:
+            result = action(*args)
+        self.assertIs(result, True)
+        notify_spy.assert_called_once()
+        return notify_spy.call_args.args
+
     @patch('requests.post')
     def test_individual_session_revoke(self, mock_post):
         """Test revoking a single session via UI action"""
@@ -75,8 +88,9 @@ class TestSessionRevocation(TransactionCase):
         mock_post.return_value = mock_response
         
         # Call the session revoke action
-        result = self.session.action_revoke_session('Test revocation')
-        
+        notify_type, _title, message = self._run_notifying(
+            self.session.action_revoke_session, 'Test revocation')
+
         # Verify session was marked as revoked locally
         self.assertFalse(self.session.is_active)
         self.assertTrue(self.session.revoked)
@@ -101,10 +115,10 @@ class TestSessionRevocation(TransactionCase):
             'sessionId': 'test_session_123'
         })
         self.assertIn('Session revocation: Test revocation', payload['reason'])
-        
-        # Check return value
-        self.assertEqual(result['type'], 'ir.actions.client')
-        self.assertIn('revoked successfully', result['params']['message'])
+
+        # Check the toast
+        self.assertEqual(notify_type, 'success')
+        self.assertIn('revoked successfully', message)
 
     @patch('requests.post')
     def test_revoke_user_sessions_on_host(self, mock_post):
@@ -129,14 +143,15 @@ class TestSessionRevocation(TransactionCase):
         mock_post.return_value = mock_response
         
         # Call the user revoke action
-        result = self.user.action_revoke_sessions_on_host(self.host.id)
-        
+        notify_type, _title, message = self._run_notifying(
+            self.user.action_revoke_sessions_on_host, self.host.id)
+
         # Verify both sessions were marked as revoked
         self.assertFalse(self.session.is_active)
         self.assertFalse(session2.is_active)
         self.assertTrue(self.session.revoked)
         self.assertTrue(session2.revoked)
-        
+
         # Check payload
         payload = mock_post.call_args[1]['json']
         self.assertEqual(payload['scope'], 'user-protectedhost')
@@ -144,10 +159,10 @@ class TestSessionRevocation(TransactionCase):
             'username': 'testuser',
             'hostname': 'test.example.com'
         })
-        
-        # Check return value
-        self.assertEqual(result['type'], 'ir.actions.client')
-        self.assertIn('2 session(s)', result['params']['message'])
+
+        # Check the toast
+        self.assertEqual(notify_type, 'success')
+        self.assertIn('2 session(s)', message)
 
     @patch('requests.post')
     def test_revoke_user_sessions_on_worker(self, mock_post):
@@ -180,20 +195,21 @@ class TestSessionRevocation(TransactionCase):
         mock_post.return_value = mock_response
         
         # Call the user revoke on worker action
-        result = self.user.action_revoke_sessions_on_worker(self.worker.id)
-        
+        notify_type, _title, message = self._run_notifying(
+            self.user.action_revoke_sessions_on_worker, self.worker.id)
+
         # Verify both sessions were marked as revoked
         self.assertFalse(self.session.is_active)
         self.assertFalse(session2.is_active)
-        
+
         # Check payload
         payload = mock_post.call_args[1]['json']
         self.assertEqual(payload['scope'], 'user-worker')
         self.assertEqual(payload['target'], {'username': 'testuser'})
-        
-        # Check return value
-        self.assertEqual(result['type'], 'ir.actions.client')
-        self.assertIn('2 session(s)', result['params']['message'])
+
+        # Check the toast
+        self.assertEqual(notify_type, 'success')
+        self.assertIn('2 session(s)', message)
 
     @patch('requests.post')
     def test_clear_all_sessions_on_host(self, mock_post):
@@ -314,14 +330,16 @@ class TestSessionRevocation(TransactionCase):
         self.session.is_active = False
         
         # Test individual session revoke
-        result = self.session.action_revoke_session('Test')
-        self.assertEqual(result['params']['type'], 'warning')
-        self.assertIn('already inactive', result['params']['message'])
-        
+        notify_type, _title, message = self._run_notifying(
+            self.session.action_revoke_session, 'Test')
+        self.assertEqual(notify_type, 'warning')
+        self.assertIn('already inactive', message)
+
         # Test user revoke on host
-        result = self.user.action_revoke_sessions_on_host(self.host.id)
-        self.assertEqual(result['params']['type'], 'info')
-        self.assertIn('no active sessions', result['params']['message'])
+        notify_type, _title, message = self._run_notifying(
+            self.user.action_revoke_sessions_on_host, self.host.id)
+        self.assertEqual(notify_type, 'info')
+        self.assertIn('no active sessions', message)
 
     def test_revoke_unbound_host_error(self):
         """Test revoke operations fail when host has no worker"""
@@ -352,14 +370,16 @@ class TestSessionRevocation(TransactionCase):
         mock_post.side_effect = Exception('Network timeout')
         
         # Test individual session revoke
-        result = self.session.action_revoke_session('Test')
-        
+        notify_type, _title, message = self._run_notifying(
+            self.session.action_revoke_session, 'Test')
+
         # Session should still be revoked locally
         self.assertFalse(self.session.is_active)
         self.assertTrue(self.session.revoked)
-        
-        # Should return success notification (graceful degradation)
-        self.assertEqual(result['type'], 'ir.actions.client')
+
+        # Revoked on the server only: a warning, never a success
+        self.assertEqual(notify_type, 'warning')
+        self.assertIn('did not confirm', message)
         
         # Error should be logged in audit log
         audit_log = self.env['sunray.audit.log'].search([

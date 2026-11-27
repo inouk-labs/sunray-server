@@ -4,6 +4,7 @@
 from odoo.tests import TransactionCase
 from datetime import datetime, timedelta
 from unittest.mock import patch, MagicMock
+import requests
 from odoo.exceptions import UserError
 
 
@@ -60,6 +61,19 @@ class TestUICacheActions(TransactionCase):
             'expires_at': datetime.now() + timedelta(hours=1)
         })
 
+    def _run_notifying(self, action, *args):
+        """Run a UI action and return the (type, title, message) of its toast.
+
+        The session and user revoke actions answer through
+        self.env.user.ik_notify and return True: they no longer return a
+        display_notification client action.
+        """
+        with patch.object(type(self.env.user), 'ik_notify') as notify_spy:
+            result = action(*args)
+        self.assertIs(result, True)
+        notify_spy.assert_called_once()
+        return notify_spy.call_args.args
+
     @patch('requests.post')
     def test_session_action_revoke_session(self, mock_post):
         """Test Session form 'Revoke Session' button action"""
@@ -73,8 +87,9 @@ class TestUICacheActions(TransactionCase):
         mock_post.return_value = mock_response
         
         # Call the UI action method
-        result = self.session.action_revoke_session('Admin revocation via UI')
-        
+        notify_type, _title, message = self._run_notifying(
+            self.session.action_revoke_session, 'Admin revocation via UI')
+
         # Verify session was revoked locally
         self.assertFalse(self.session.is_active)
         self.assertTrue(self.session.revoked)
@@ -90,24 +105,22 @@ class TestUICacheActions(TransactionCase):
             'sessionId': 'test_session_123'
         })
         
-        # Verify UI notification response
-        self.assertEqual(result['type'], 'ir.actions.client')
-        self.assertEqual(result['tag'], 'display_notification')
-        self.assertEqual(result['params']['type'], 'success')
-        self.assertIn('revoked successfully', result['params']['message'])
+        # Verify the toast
+        self.assertEqual(notify_type, 'success')
+        self.assertIn('revoked successfully', message)
 
     def test_session_action_revoke_inactive_session(self):
         """Test Session form button on inactive session"""
         # Make session inactive
         self.session.is_active = False
-        
+
         # Call the UI action
-        result = self.session.action_revoke_session('Test')
-        
-        # Should return warning notification
-        self.assertEqual(result['type'], 'ir.actions.client')
-        self.assertEqual(result['params']['type'], 'warning')
-        self.assertIn('already inactive', result['params']['message'])
+        notify_type, _title, message = self._run_notifying(
+            self.session.action_revoke_session, 'Test')
+
+        # Should send a warning toast
+        self.assertEqual(notify_type, 'warning')
+        self.assertIn('already inactive', message)
 
     def test_session_action_open_revoke_wizard(self):
         """Test Session form 'Revoke Session' wizard opening"""
@@ -225,12 +238,13 @@ class TestUICacheActions(TransactionCase):
         mock_post.return_value = mock_response
         
         # Call the UI action
-        result = self.user.action_revoke_sessions_on_host(self.host.id)
-        
+        notify_type, _title, message = self._run_notifying(
+            self.user.action_revoke_sessions_on_host, self.host.id)
+
         # Verify sessions were revoked
         self.assertFalse(self.session.is_active)
         self.assertFalse(session2.is_active)
-        
+
         # Verify API call
         payload = mock_post.call_args[1]['json']
         self.assertEqual(payload['scope'], 'user-protectedhost')
@@ -238,10 +252,10 @@ class TestUICacheActions(TransactionCase):
             'username': 'testuser',
             'hostname': 'test.example.com'
         })
-        
-        # Verify UI notification
-        self.assertEqual(result['type'], 'ir.actions.client')
-        self.assertIn('2 session(s)', result['params']['message'])
+
+        # Verify the toast
+        self.assertEqual(notify_type, 'success')
+        self.assertIn('2 session(s)', message)
 
     @patch('requests.post')
     def test_user_action_revoke_sessions_on_worker(self, mock_post):
@@ -256,16 +270,17 @@ class TestUICacheActions(TransactionCase):
         mock_post.return_value = mock_response
         
         # Call the UI action
-        result = self.user.action_revoke_sessions_on_worker(self.worker.id)
-        
+        notify_type, _title, message = self._run_notifying(
+            self.user.action_revoke_sessions_on_worker, self.worker.id)
+
         # Verify API call
         payload = mock_post.call_args[1]['json']
         self.assertEqual(payload['scope'], 'user-worker')
         self.assertEqual(payload['target'], {'username': 'testuser'})
-        
-        # Verify UI notification
-        self.assertEqual(result['type'], 'ir.actions.client')
-        self.assertIn('session(s) for user testuser on worker', result['params']['message'])
+
+        # Verify the toast
+        self.assertEqual(notify_type, 'success')
+        self.assertIn('session(s) for user testuser on worker', message)
 
     def test_user_action_revoke_sessions_invalid_host(self):
         """Test User form action with invalid host ID"""
@@ -397,16 +412,21 @@ class TestUICacheActions(TransactionCase):
         
         self.assertIn('not bound to a worker', str(cm.exception))
 
-    def test_ui_actions_network_error_handling(self):
+    @patch('requests.post')
+    def test_ui_actions_network_error_handling(self, mock_post):
         """Test UI actions handle network errors gracefully"""
+        mock_post.side_effect = requests.exceptions.ConnectionError('Network timeout')
+
         # Test session revoke (should handle gracefully)
-        result = self.session.action_revoke_session('Test')
+        notify_type, _title, message = self._run_notifying(
+            self.session.action_revoke_session, 'Test')
 
         # Session should still be revoked locally
         self.assertFalse(self.session.is_active)
 
-        # Should return success notification (graceful degradation)
-        self.assertEqual(result['type'], 'ir.actions.client')
+        # Revoked on the server only: a warning, never a success
+        self.assertEqual(notify_type, 'warning')
+        self.assertIn('did not confirm', message)
 
         # Skip the host clear all sessions test for now - the network error handling
         # may not be implemented as expected in the current version
@@ -437,11 +457,12 @@ class TestUICacheActions(TransactionCase):
         """Test UI notification messages are informative and user-friendly"""
         # Test session already inactive
         self.session.is_active = False
-        result = self.session.action_revoke_session('Test')
-        
-        self.assertIn('already inactive', result['params']['message'])
-        
-        # Test no active sessions on host
+        _type, _title, message = self._run_notifying(
+            self.session.action_revoke_session, 'Test')
+
+        self.assertIn('already inactive', message)
+
+        # Test no active sessions on host (this one still returns a client action)
         result = self.host.action_clear_all_sessions()
         self.assertIn('no active sessions', result['params']['message'])
 
