@@ -77,18 +77,6 @@
                         <field name="description" placeholder="Detailed explanation of this rule and its purpose..." nolabel="1"/>
                     </div>
 
-                    <group>
-                        <group name="basic_info_left">
-                            <field name="access_type"/>
-                            <field name="is_active" widget="boolean_button" options='{"terminology": "active"}'/>
-                        </group>
-                        <group name="basic_info_right">
-                            <field name="is_default_rule" />
-                            <field name="default_priority" invisible="not is_default_rule"/>
-                            <field name="is_system" readonly="1"/>
-                        </group>
-                    </group>
-
                     <div class="alert alert-info" role="status" invisible="host_count == 0">
                         <p><strong>Reusable Rule Library:</strong> This rule is currently used by <field name="host_count" class="fw-bold"/> host(s).
                            Changes will affect all hosts using this rule. Priority is set per-host when attaching the rule.</p>
@@ -99,52 +87,78 @@
                            Attach it to hosts from the host configuration page.</p>
                     </div>
 
-                    <group string="URL Pattern Configuration" colspan="2">
-                        <div class="alert alert-info" role="status">
-                            <p class="mb-1"><strong>URL Patterns:</strong> Regex patterns (one per line, <code>#</code> for comments)</p>
-                            <pre class="mb-1" style="background: transparent; border: none; padding: 0; margin: 0; font-size: 0.85em;">^/.*           # Allow all requests
+                    <notebook>
+                        <page string="Configuration" name="page_configuration">
+                            <group>
+                                <group name="basic_info_left">
+                                    <field name="access_type"/>
+                                    <field name="is_active" widget="boolean_button" options='{"terminology": "active"}'/>
+                                </group>
+                                <group name="basic_info_right">
+                                    <field name="is_default_rule" />
+                                    <field name="default_priority" invisible="not is_default_rule"/>
+                                    <field name="is_system" readonly="1"/>
+                                </group>
+                            </group>
+
+                            <group string="URL Pattern Configuration" colspan="2">
+                                <div class="alert alert-info" role="status">
+                                    <p class="mb-1"><strong>URL Patterns:</strong> Regex patterns (one per line, <code>#</code> for comments)</p>
+                                    <pre class="mb-1" style="background: transparent; border: none; padding: 0; margin: 0; font-size: 0.85em;">^/.*           # Allow all requests
 ^/api/webhook.*
 ^/public/.*
 ^/health$</pre>
-                            <p class="mb-0"><strong>WebSocket:</strong> Patterns match the upgrade request path (e.g., <code>^/ws/chat/.*</code>)</p>
-                        </div>
-                        <field name="url_patterns" widget="inouk_ace" options="{'mode': 'python', 'theme': 'xcode'}"/>
-                    </group>
+                                    <p class="mb-0"><strong>WebSocket:</strong> Patterns match the upgrade request path (e.g., <code>^/ws/chat/.*</code>)</p>
+                                </div>
+                                <field name="url_patterns" widget="inouk_ace" options="{'mode': 'python', 'theme': 'xcode'}"/>
+                            </group>
 
-                    <group string="IP/CIDR Configuration" invisible="access_type != 'cidr'" colspan="2">
-                        <div class="alert alert-info" role="status" colspan="2">
-                            <p class="mb-1"><strong>CIDR/IP:</strong> IP addresses or CIDR blocks (one per line, <code>#</code> for comments)</p>
-                            <pre class="mb-0" style="background: transparent; border: none; padding: 0; margin: 0; font-size: 0.85em;">192.168.1.0/24  # Office network
+                            <group string="IP/CIDR Configuration" invisible="access_type != 'cidr'" colspan="2">
+                                <div class="alert alert-info" role="status" colspan="2">
+                                    <p class="mb-1"><strong>CIDR/IP:</strong> IP addresses or CIDR blocks (one per line, <code>#</code> for comments)</p>
+                                    <pre class="mb-0" style="background: transparent; border: none; padding: 0; margin: 0; font-size: 0.85em;">192.168.1.0/24  # Office network
 234.170.10.5
 234.170.10.5/32  # Same as above</pre>
-                        </div>
-                        <group>
-                            <field name="allowed_cidrs" widget="inouk_ace" options="{'mode': 'python', 'theme': 'xcode'}"/>
-                        </group>
-                        <group>
-                            <field name="parsed_allowed_cidrs" widget="inouk_ace" options="{'mode': 'python', 'theme': 'xcode'}" groups="base.group_no_one"/>
-                        </group>
-                    </group>
+                                </div>
+                                <group>
+                                    <field name="allowed_cidrs" widget="inouk_ace" options="{'mode': 'python', 'theme': 'xcode'}"/>
+                                </group>
+                                <group>
+                                    <field name="parsed_allowed_cidrs" widget="inouk_ace" options="{'mode': 'python', 'theme': 'xcode'}" groups="base.group_no_one"/>
+                                </group>
+                            </group>
 
-                    <group string="Access Tokens" invisible="access_type != 'token'">
-                        <field name="token_ids" nolabel="1"
-                               context="{'list_view_ref':'sunray_core.sunray_webhook_token_listview_embedded'}" >
-                            <list>
-                                <field name="name"/>
-                                <field name="token_source"/>
-                                <field name="header_name" optional="show"/>
-                                <field name="param_name" optional="show"/>
-                                <field name="is_active" widget="boolean_toggle"/>
-                                <field name="expires_at" optional="show"/>
-                            </list>
-                        </field>
-                        <div class="alert alert-success" role="status" colspan="2">
-                            <p class="mb-0">
-                                <strong>Tip:</strong> Tokens are reusable! The same token can be used in multiple Access Rules across different hosts.
-                                Select existing tokens or create new ones from the <strong>Sunray → Configuration → Webhook Tokens</strong> menu.
-                            </p>
-                        </div>
-                    </group>
+                            <group string="Access Tokens" invisible="access_type != 'token'">
+                                <field name="token_ids" nolabel="1"
+                                       context="{'list_view_ref':'sunray_core.sunray_webhook_token_listview_embedded'}" >
+                                    <list>
+                                        <field name="name"/>
+                                        <field name="token_source"/>
+                                        <field name="header_name" optional="show"/>
+                                        <field name="param_name" optional="show"/>
+                                        <field name="is_active" widget="boolean_toggle"/>
+                                        <field name="expires_at" optional="show"/>
+                                    </list>
+                                </field>
+                                <div class="alert alert-success" role="status" colspan="2">
+                                    <p class="mb-0">
+                                        <strong>Tip:</strong> Tokens are reusable! The same token can be used in multiple Access Rules across different hosts.
+                                        Select existing tokens or create new ones from the <strong>Sunray → Configuration → Webhook Tokens</strong> menu.
+                                    </p>
+                                </div>
+                            </group>
+                        </page>
+
+                        <page string="Used by" name="page_used_by">
+                            <field name="host_association_ids" nolabel="1" readonly="1">
+                                <list>
+                                    <field name="host_id"/>
+                                    <field name="priority" optional="show"/>
+                                    <field name="is_active" optional="show"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
                 </sheet>
             </form>
         </field>
