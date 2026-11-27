@@ -6,6 +6,7 @@
         <field name="model">sunray.access.rule</field>
         <field name="arch" type="xml">
             <list default_order="name">
+                <field name="id" optional="hide"/>
                 <field name="name"/>
                 <field name="access_type" widget="badge"
                        decoration-success="access_type == 'public'"
