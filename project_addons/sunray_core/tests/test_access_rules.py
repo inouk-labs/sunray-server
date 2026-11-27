@@ -363,8 +363,8 @@ class TestAccessRules(TransactionCase):
         self.assertEqual(len(tree), 1)
         self.assertEqual(tree[0]['description'], 'Active Rule')
 
-    def test_name_get_display(self):
-        """Test custom name display format"""
+    def test_display_name(self):
+        """Display name carries the rule id, as the worker access-mode cookie shows it"""
 
         rule = self.env['sunray.access.rule'].create({
             'name': 'Test Rule',
@@ -372,12 +372,7 @@ class TestAccessRules(TransactionCase):
             'url_patterns': '^/test$'
         })
 
-        name_get_result = rule.name_get()
-        expected_name = "Test Rule (public)"
-
-        self.assertEqual(len(name_get_result), 1)
-        self.assertEqual(name_get_result[0][0], rule.id)
-        self.assertEqual(name_get_result[0][1], expected_name)
+        self.assertEqual(rule.display_name, f"Test Rule (#{rule.id})")
 
     def test_host_exceptions_tree_integration(self):
         """Test that host.get_exceptions_tree() works with access rules"""
