@@ -17,7 +17,8 @@
 # nothing either way.
 #
 # On this box the Odoo server and the IMQ worker run as SUPERVISED systemd units that
-# respawn in 0.5s, so a [user] target wants them stopped first (see `make help`). The
+# respawn in 0.5s, so a [user] target wants them stopped first (see `make help`): `update`
+# and `test` stop them and start them again themselves, the others refuse while they run. The
 # [agent] side is immune by construction: another database, another port range, and a
 # --db-filter the units cannot match.
 
@@ -94,6 +95,16 @@ endef
 # $(call UNITS_GUARD,<target>) — warn only.
 UNITS_GUARD = up=$(UNITS_UP); if [ "$${up:-0}" -gt 0 ]; then $(call UNITS_WARN,$(1)); fi
 
+# `update` and `test` do not refuse: they stop the units themselves and start them again.
+# ACTIVE_UNITS is the list of units active WHEN MAKE STARTED — `:=` takes the snapshot at parse
+# time, before any recipe runs, so the restart starts exactly the units that were stopped, and
+# none when the developer had already stopped them (a `make run-gui` session stays undisturbed).
+ACTIVE_UNITS := $(shell for u in $(SUPERVISED_UNITS); do systemctl is-active --quiet $$u 2>/dev/null && echo $$u; done)
+
+# Shell prefix for the recipe of update/test: start the stopped units again when the recipe
+# shell exits — success, failure, refusal or Ctrl-C alike. Empty when nothing was stopped.
+UNITS_RESTART_TRAP = $(if $(ACTIVE_UNITS),trap 'printf "\033[33mrestarting supervised unit(s): %s\033[0m\n" "$(ACTIVE_UNITS)"; sudo systemctl start $(ACTIVE_UNITS)' EXIT;)
+
 # $(call UNITS_GUARD_STRICT,<target>,<what it would corrupt>) — refuse unless UNITS_OK=1.
 UNITS_GUARD_STRICT = up=$(UNITS_UP); \
 	if [ "$${up:-0}" -gt 0 ]; then \
@@ -116,7 +127,7 @@ TEXTFILE_DIR ?= /var/lib/node_exporter/textfile
 # unbounded log dumps ten years of commits into whatever is reading.
 N ?= 20
 
-.PHONY: help initdb pg_backup pg_backups pg_restore kill update test test-list run-gui run-wrkr metrics-dir clean-logs diff-vs-default code-review git-history
+.PHONY: help initdb pg_backup pg_backups pg_restore units-stop kill update test test-list run-gui run-wrkr metrics-dir clean-logs diff-vs-default code-review git-history
 
 help: ## Show this help. The two sections are GENERATED from each target's trailing tag, so the listing can never drift from the targets themselves. [agent]
 	@printf '\n\033[1mSunray server dev commands\033[0m — usage: make <target> [VAR=value]   (params listed per target)\n\n'
@@ -131,10 +142,12 @@ help: ## Show this help. The two sections are GENERATED from each target's trail
 		             printf "\n\033[33m[user] — %d targets that stop, boot or upgrade the server the DEVELOPER uses,\n", nu; \
 		             printf "or write his database. Hand him the make line, wait, then read the log below.\033[0m\n", ""; \
 		             for (i = 1; i <= nu; i++) print U[i] }'
-	@printf '\n\033[1mBefore running a [user] target: stop the systemd units.\033[0m On a provisioned App\n'
-	@printf 'Server the Odoo server and the IMQ worker are supervised, so `make kill` cannot hold them\n'
-	@printf 'down — systemd respawns the worker within seconds and it keeps a DB/registry lock that\n'
-	@printf 'makes `make update` / `make test` flaky:\n\n'
+	@printf '\n\033[1mThe systemd units.\033[0m On a provisioned App Server the Odoo server and the IMQ worker\n'
+	@printf 'are supervised, so `make kill` cannot hold them down — systemd respawns the worker within\n'
+	@printf 'seconds and it keeps a DB/registry lock. `make update` and `make test` handle it: they stop\n'
+	@printf 'the active units (sudo) and start them again when done, even on failure or Ctrl-C.\n'
+	@printf '`make initdb` and `make pg_restore` refuse while a unit is up. For a dev session\n'
+	@printf '(make run-gui), stop them yourself:\n\n'
 	@printf '  sudo systemctl stop mpy_anyv2_appsrv_sunray_srv.service mpy_anyv2_appsrv_sunray_imqwrkr0.service\n'
 	@printf '  ...  dev session: make run-gui / make update / make test ...\n'
 	@printf '  sudo systemctl start mpy_anyv2_appsrv_sunray_srv.service mpy_anyv2_appsrv_sunray_imqwrkr0.service\n\n'
@@ -273,10 +286,22 @@ kill: ## Kill running sunray server (GUI) + IMQ worker so an upgrade/test won't 
 		sleep 1; \
 	fi
 
-update: kill ## Upgrade modules (sunray-srvr -u --stop-after-init), killing the server first. Prints ERROR/CRITICAL lines from sunray-srvr-update.log when done (even on failure). Param ADDONS=<module> (default all), e.g. make update ADDONS=sunray_core [user]
-	@$(call UNITS_GUARD_STRICT,update,a respawned worker holds a DB/registry lock and the upgrade fails mid-way)
-	@if [ -f sunray-srvr-update.log ]; then mv sunray-srvr-update.log sunray-srvr-update.$$(date +%Y%m%d-%H%M%S).log; fi
-	@set +e; \
+# Prerequisite of update/test, with no `##` so `make help` does not list it: stops (sudo) the
+# supervised units that were active when make started. It must run BEFORE `kill` — killing a
+# unit's process only makes systemd respawn it. The update/test recipe starts them again.
+units-stop:
+	@if [ -n "$(ACTIVE_UNITS)" ]; then \
+		printf '\033[33mstopping supervised unit(s): %s — started again when done.\033[0m\n' "$(ACTIVE_UNITS)"; \
+		sudo systemctl stop $(ACTIVE_UNITS); \
+	fi
+
+# The recipe is ONE shell so that the restart trap covers every way out of it, the guard's
+# refusal included. The guard stays as a safety net: after units-stop it only fires if
+# something started a unit again in between.
+update: units-stop kill ## Upgrade modules (sunray-srvr -u --stop-after-init), killing the server first. Stops the active systemd units (sudo) and starts them again when done, even on failure. Prints ERROR/CRITICAL lines from sunray-srvr-update.log when done (even on failure). Param ADDONS=<module> (default all), e.g. make update ADDONS=sunray_core [user]
+	@set +e; $(UNITS_RESTART_TRAP) \
+	$(call UNITS_GUARD_STRICT,update,a respawned worker holds a DB/registry lock and the upgrade fails mid-way); \
+	if [ -f sunray-srvr-update.log ]; then mv sunray-srvr-update.log sunray-srvr-update.$$(date +%Y%m%d-%H%M%S).log; fi; \
 	time bin/sunray-srvr -u $(ADDONS) --stop-after-init --logfile=sunray-srvr-update.log; \
 	status=$$?; \
 	echo ""; \
@@ -291,10 +316,10 @@ update: kill ## Upgrade modules (sunray-srvr -u --stop-after-init), killing the 
 
 # --workers=0 is REQUIRED here: Odoo's test runner needs the single-process mode (this is what
 # bin/test_server.sh does too). With workers>0 the tests do not run in the master process.
-test: kill ## Run tests (sunray-srvr --test-enable --workers=0 --stop-after-init), killing the server first. Prints the odoo.tests result lines; full detail in sunray-srvr-tests.log. Params ADDONS=<module> (default all), TAGS=<test-tags> (optional), e.g. make test ADDONS=sunray_core TAGS=/sunray_core:TestAccessRules [user]
-	@$(call UNITS_GUARD_STRICT,test,a respawned worker holds a DB/registry lock and the run dies or reports phantom failures)
-	@if [ -f sunray-srvr-tests.log ]; then mv sunray-srvr-tests.log sunray-srvr-tests.$$(date +%Y%m%d-%H%M%S).log; fi
-	@set +e; \
+test: units-stop kill ## Run tests (sunray-srvr --test-enable --workers=0 --stop-after-init), killing the server first. Stops the active systemd units (sudo) and starts them again when done, even on failure. Prints the odoo.tests result lines; full detail in sunray-srvr-tests.log. Params ADDONS=<module> (default all), TAGS=<test-tags> (optional), e.g. make test ADDONS=sunray_core TAGS=/sunray_core:TestAccessRules [user]
+	@set +e; $(UNITS_RESTART_TRAP) \
+	$(call UNITS_GUARD_STRICT,test,a respawned worker holds a DB/registry lock and the run dies or reports phantom failures); \
+	if [ -f sunray-srvr-tests.log ]; then mv sunray-srvr-tests.log sunray-srvr-tests.$$(date +%Y%m%d-%H%M%S).log; fi; \
 	time bin/sunray-srvr --test-enable --stop-after-init --workers=0 -u $(ADDONS) $(if $(TAGS),--test-tags=$(TAGS)) --logfile=sunray-srvr-tests.log; \
 	status=$$?; \
 	echo ""; \
