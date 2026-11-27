@@ -11,7 +11,6 @@ ARG USER_UID=1001
 ARG USER_GID=$USER_UID
 ARG PG_APT_KEY_URL=https://www.postgresql.org/media/keys/ACCC4CF8.asc
 ARG PG_APT_REPOSITORY_URL=http://apt.postgresql.org/pub/repos/apt
-ARG MPY_REPO_GIT_TOKEN=${MPY_REPO_GIT_TOKEN:-}
 ARG BRANCH_NAME=main
 
 ENV DEBIAN_FRONTEND=noninteractive DEBCONF_NONINTERACTIVE_SEEN=true
@@ -120,11 +119,18 @@ RUN mkdir -p $IKB_SRC_DIR \
     && sudo ln -sf /home/muppy/.local/bin/ikb /usr/local/bin/ikb
 
 #
-# git clone appserver-toctoc
+# git clone appserver-sunray18 with the job token of the pipeline (user gitlab-ci-token),
+# passed by the build job of .gitlab-ci.yml. It is valid only while that job runs: no token
+# to renew. The ARG is declared here, not at the top: its value changes at every job, and
+# every RUN after an ARG misses the cache when that ARG changes.
+# The remote is reset after the clone so .git/config does not keep the token.
 #
 WORKDIR /opt/muppy/
-RUN rm -rf /opt/muppy/sunray18 \
-    && git clone --branch=${BRANCH_NAME} --depth=1 https://dockerfile:${MPY_REPO_GIT_TOKEN}@gitlab.com/cmorisse/inouk-sunray-server.git /opt/muppy/appserver-sunray18
+ARG CI_JOB_TOKEN
+RUN test -n "${CI_JOB_TOKEN}" || { echo "build-arg CI_JOB_TOKEN is required to clone the repository" >&2; exit 1; } \
+    && rm -rf /opt/muppy/sunray18 \
+    && git clone --branch=${BRANCH_NAME} --depth=1 https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/cmorisse/sunray-server.git /opt/muppy/appserver-sunray18 \
+    && git -C /opt/muppy/appserver-sunray18 remote set-url origin https://gitlab.com/cmorisse/sunray-server.git
 
 #
 # launch buildit

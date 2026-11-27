@@ -1,6 +1,13 @@
 include:
     template: Auto-DevOps.gitlab-ci.yml
 
+# The Dockerfile clones the repository with the job token of the pipeline, valid for this
+# job only. Exported in the shell rather than declared under variables: a project-level
+# CI/CD variable of the same name would win over this file.
+build:
+    before_script:
+        - export AUTO_DEVOPS_BUILD_IMAGE_EXTRA_ARGS="--build-arg CI_JOB_TOKEN=${CI_JOB_TOKEN} --build-arg BRANCH_NAME=${CI_COMMIT_REF_NAME}"
+
 variables:
     # KUBE_INGRESS_BASE_DOMAIN is the application deployment domain and should be set as a variable at the group or project level.
     #KUBE_INGRESS_BASE_DOMAIN: 74.220.23.215.nip.io
@@ -9,7 +16,8 @@ variables:
 
     # Feel free to enable any of these
     TEST_DISABLED: "true"
-    #CODE_QUALITY_DISABLED: "true"
+    # code_quality pulls CodeClimate engine images that Docker Hub no longer serves
+    CODE_QUALITY_DISABLED: "true"
     #LICENSE_MANAGEMENT_DISABLED: "true"
     #BROWSER_PERFORMANCE_DISABLED: "true"
     #LOAD_PERFORMANCE_DISABLED: "true"
