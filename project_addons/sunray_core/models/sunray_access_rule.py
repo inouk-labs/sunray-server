@@ -98,6 +98,7 @@ class SunrayAccessRule(models.Model):
     is_system = fields.Boolean(
         string="System Rule",
         default=False,
+        copy=False,
         help="System rules are delivered with Sunray and should not be modified. "
              "Clone them to create customized versions."
     )

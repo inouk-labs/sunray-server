@@ -658,6 +658,29 @@ class TestAccessRules(TransactionCase):
         self.assertIn('used by', str(cm.exception))
         self.assertIn('api.example.com', str(cm.exception))
 
+    def test_copy_resets_is_system(self):
+        """A copy of a system rule is a custom rule, whether made by Duplicate or by Clone Rule"""
+
+        rule = self.env['sunray.access.rule'].create({
+            'name': 'System Rule',
+            'access_type': 'public',
+            'url_patterns': '^/test$',
+            'is_system': True,
+        })
+
+        # Duplicate (form action menu)
+        duplicate = rule.copy()
+        self.assertFalse(duplicate.is_system)
+
+        # Clone Rule (button box)
+        action = rule.action_clone_rule()
+        clone = self.env['sunray.access.rule'].browse(action['res_id'])
+        self.assertFalse(clone.is_system)
+        self.assertEqual(clone.url_patterns, rule.url_patterns)
+
+        # The original keeps its flag
+        self.assertTrue(rule.is_system)
+
     def test_association_unique_constraint(self):
         """Test that same rule cannot be added twice to same host"""
 
